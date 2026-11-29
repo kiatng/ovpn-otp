@@ -239,7 +239,12 @@ impl Snapshot {
             ),
             Phase::Failed => (
                 Tone::Bad,
-                "Failed",
+                // A refused login is not a broken connection: say so.
+                if self.failure == Some(FailureKind::AuthFailed) {
+                    "Login rejected"
+                } else {
+                    "Failed"
+                },
                 self.last_error.clone().unwrap_or_default(),
             ),
             Phase::Connected => {
@@ -709,6 +714,24 @@ mod tests {
         });
         assert_eq!(s.phase, Phase::Disconnected);
         assert_eq!(s.failure, Some(FailureKind::Dropped));
+    }
+
+    #[test]
+    fn a_session_ended_by_a_rejected_login_says_login_rejected() {
+        let mut s = Snapshot::default();
+        s.apply(&Event::AuthFailed {
+            reason: String::new(),
+        });
+        s.apply(&Event::Ended {
+            reason: EndReason::Failed(Failure::new(
+                FailureKind::AuthFailed,
+                session::auth_failed_message(""),
+            )),
+        });
+        let h = s.headline(Local::now());
+        assert_eq!(s.phase, Phase::Failed);
+        assert_eq!(h.title, "Login rejected");
+        assert!(h.detail.contains("rejected the login"), "{}", h.detail);
     }
 
     #[test]

@@ -83,8 +83,10 @@ pub fn check(loaded: &LoadedSettings) -> Result<PreparedProfile, ConnectError> {
 
 /// Prepare everything for a session without starting it.
 ///
-/// The session asks again for a code when the first login is rejected
-/// ([`SessionOptions::retry_login`]); a caller with nobody to ask turns that off.
+/// A rejected first login ends the session as "Login rejected"
+/// ([`SessionOptions::retry_login`] is off): asking for another code at once
+/// looks as if the code just typed was never taken. A caller with a person at
+/// a terminal may turn it on.
 pub fn prepare(
     loaded: &LoadedSettings,
     runtime: &RuntimeDir,
@@ -122,7 +124,7 @@ pub fn prepare(
             private_dir: runtime.path.clone(),
             verb,
         },
-        retry_login: true,
+        retry_login: false,
         remotes: prepared.remotes.clone(),
         remote_count: prepared.remote_count,
         notes: prepared.notes,

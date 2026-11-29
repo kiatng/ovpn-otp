@@ -84,7 +84,7 @@ fn acquire_gui_lock(
 }
 
 fn main() -> eframe::Result {
-    let requested = std::env::args_os().nth(1).map(PathBuf::from);
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
     // One window at a time: two would fight over the routes and the tunnel.
     // A second start shows the window that already runs, and ends here.
     let runtime = RuntimeDir::open();
@@ -117,7 +117,21 @@ fn main() -> eframe::Result {
         ovpn_otp_core::update::clean_leftovers();
     }
 
+    let (requested, ignored) = settings::settings_from_args(&args);
     let path = settings::settings_path(requested.as_deref());
+    // The window has no console on Windows, so a refused argument is said in
+    // the window itself.
+    let arg_note = (!ignored.is_empty()).then(|| {
+        format!(
+            "Ignored the start-up argument(s) {} because they do not name a settings file \
+             (.toml). Using {}.",
+            ignored.join(" "),
+            path.display()
+        )
+    });
+    if let Some(note) = &arg_note {
+        eprintln!("warning: {note}");
+    }
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("ovpn-otp")
@@ -128,7 +142,13 @@ fn main() -> eframe::Result {
     eframe::run_native(
         "ovpn-otp",
         options,
-        Box::new(move |_cc| Ok(Box::new(App::new(path, gui_lock)))),
+        Box::new(move |_cc| {
+            let mut app = App::new(path, gui_lock);
+            if let Some(note) = arg_note {
+                app.message = Some((true, note));
+            }
+            Ok(Box::new(app))
+        }),
     )
 }
 
@@ -1016,7 +1036,7 @@ impl App {
             });
     }
 
-    /// The code box with Connect, Send code or Disconnect next to it.
+    /// The code box with Connect, Send code or Disconnect (Cancel until connected) next to it.
     fn code_row(&mut self, ui: &mut egui::Ui) {
         let active = self.is_active();
         let digits = self.digits();
@@ -1047,7 +1067,14 @@ impl App {
                 if waiting && (ui.add(button("Send code")).clicked() || enter) {
                     self.send_code();
                 }
-                if ui.add(button("Disconnect")).clicked() {
+                // Only a live tunnel is "disconnected"; before that the button
+                // stops the tries, which is a cancel.
+                let label = if self.snap.phase == Phase::Connected {
+                    "Disconnect"
+                } else {
+                    "Cancel"
+                };
+                if ui.add(button(label)).clicked() {
                     self.disconnect();
                 }
             }
@@ -1486,7 +1513,12 @@ impl App {
                 self.refresh_using();
                 self.message = Some((false, "Profile saved.".into()));
             }
-            Err(e) => self.message = Some((true, format!("Could not save profile: {e}"))),
+            Err(e) => {
+                self.message = Some((
+                    true,
+                    settings::save_failure("Could not save profile", &self.loaded.path, &e),
+                ))
+            }
         }
     }
 
@@ -1528,7 +1560,12 @@ impl App {
                 self.refresh_using();
                 self.message = Some((false, "Settings saved.".into()));
             }
-            Err(e) => self.message = Some((true, e.to_string())),
+            Err(e) => {
+                self.message = Some((
+                    true,
+                    settings::save_failure("Could not save settings", &self.loaded.path, &e),
+                ))
+            }
         }
     }
 

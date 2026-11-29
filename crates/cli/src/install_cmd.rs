@@ -138,6 +138,40 @@ pub(crate) fn ps_quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "''"))
 }
 
+/// The PowerShell that writes the Start-menu shortcut.
+///
+/// `CreateShortcut` on a path that already exists loads that shortcut, so
+/// every property must be set on every run. A direct shortcut that left
+/// `Arguments` alone kept the `/run /tn "ovpn-otp"` of the task shortcut it
+/// replaced, and the window then read `/run` as its settings file.
+/// `target` and `arguments` are already PowerShell-quoted; pass `''` for no
+/// arguments.
+fn shortcut_script(
+    lnk: &str,
+    target: &str,
+    arguments: &str,
+    working_dir: &str,
+    icon: &str,
+    description: &str,
+) -> String {
+    format!(
+        "$ws = New-Object -ComObject WScript.Shell; \
+         $s = $ws.CreateShortcut({}); \
+         $s.TargetPath = {}; \
+         $s.Arguments = {}; \
+         $s.WorkingDirectory = {}; \
+         $s.IconLocation = {}; \
+         $s.Description = {}; \
+         $s.Save()",
+        ps_quote(lnk),
+        target,
+        arguments,
+        ps_quote(working_dir),
+        ps_quote(icon),
+        ps_quote(description),
+    )
+}
+
 mod unix {
     use super::*;
 
@@ -215,6 +249,17 @@ Run this once in an administrator PowerShell:\
         }
         println!("Start-menu entry \"ovpn-otp\" created.");
         println!("The CLI is on your PATH in new terminals.");
+        if !needs_elevation() {
+            // The OpenVPN interactive service starts OpenVPN and adds the
+            // routes, so the window needs no administrator rights, no UAC
+            // prompt and no scheduled task.
+            println!(
+                "The window starts normally (no administrator rights needed): \
+OpenVPN is started by its interactive service."
+            );
+            print_script_help();
+            return Ok(0);
+        }
         let mut task_ok = ensure_task(false).is_ok();
         if !task_ok {
             println!();
@@ -245,12 +290,27 @@ rights through the scheduled task."
 the OpenVPN interactive service can still run the tunnel without it."
             );
         }
+        print_script_help();
+        Ok(0)
+    }
+
+    /// Whether the window must run as administrator for the settings in use:
+    /// OpenVPN is started directly (no interactive service, or the settings
+    /// say `launch = "direct"`), and adding routes then needs the rights.
+    fn needs_elevation() -> bool {
+        use ovpn_otp_core::{launch, settings};
+        let settings = settings::load(&settings::settings_path(None))
+            .map(|l| l.settings)
+            .unwrap_or_default();
+        launch::needs_admin(&settings)
+    }
+
+    fn print_script_help() {
         println!();
         println!("To connect from a script or an AI agent:");
         println!(
             "  ovpn-otp connect --elevate --code-stdin   (code on stdin; login must be saved)"
         );
-        Ok(0)
     }
 
     /// The administrator part: the scheduled task that starts the window
@@ -355,31 +415,17 @@ the OpenVPN interactive service can still run the tunnel without it."
         } else {
             (
                 ps_quote(&gui.display().to_string()),
-                String::new(),
+                ps_quote(""),
                 "ovpn-otp",
             )
         };
-        let arguments_line = if arguments.is_empty() {
-            String::new()
-        } else {
-            format!(
-                " \
-             $s.Arguments = {arguments};"
-            )
-        };
-        let script = format!(
-            "$ws = New-Object -ComObject WScript.Shell; \
-             $s = $ws.CreateShortcut({}); \
-             $s.TargetPath = {};{arguments_line} \
-             $s.WorkingDirectory = {}; \
-             $s.IconLocation = {}; \
-             $s.Description = {}; \
-             $s.Save()",
-            ps_quote(&lnk.display().to_string()),
-            target,
-            ps_quote(&dir.display().to_string()),
-            ps_quote(&gui.display().to_string()),
-            ps_quote(description),
+        let script = shortcut_script(
+            &lnk.display().to_string(),
+            &target,
+            &arguments,
+            &dir.display().to_string(),
+            &gui.display().to_string(),
+            description,
         );
         run(
             Command::new("powershell").args(["-NoProfile", "-NonInteractive", "-Command", &script]),
@@ -461,5 +507,39 @@ the OpenVPN interactive service can still run the tunnel without it."
             ),
         }
         Ok(0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn direct_shortcut_clears_arguments_left_by_the_task_shortcut() {
+        let script = shortcut_script(
+            r"C:\m\ovpn-otp.lnk",
+            &ps_quote(r"C:\p\ovpn-otp-gui.exe"),
+            &ps_quote(""),
+            r"C:\p",
+            r"C:\p\ovpn-otp-gui.exe",
+            "ovpn-otp",
+        );
+        assert!(script.contains("$s.Arguments = '';"), "{script}");
+    }
+
+    #[test]
+    fn task_shortcut_sets_the_schtasks_arguments() {
+        let script = shortcut_script(
+            "a.lnk",
+            &ps_quote(r"C:\Windows\System32\schtasks.exe"),
+            "'/run /tn \"ovpn-otp\"'",
+            "d",
+            "i",
+            "x",
+        );
+        assert!(
+            script.contains("$s.Arguments = '/run /tn \"ovpn-otp\"';"),
+            "{script}"
+        );
     }
 }

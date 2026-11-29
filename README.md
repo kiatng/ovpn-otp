@@ -44,7 +44,7 @@ Because the real work is done by OpenVPN, your connection is exactly as secure a
 Closing the window leaves ovpn-otp running in the notification area (the chevron at the right end of the taskbar). Its menu has Show, Connect, Disconnect and Quit; only Quit ends the program. A second `ovpn-otp-gui` start shows the window that already runs instead of a second one, because two instances would fight over the routes and the tunnel.
 
 > [!TIP]
-> ovpn-otp can also run an `openvpn.exe` (2.6 or newer) that came with another program. Point `openvpn.windows.path` at it and set `openvpn.windows.launch` to `"direct"`. OpenVPN then needs admin rights to create the tunnel, so start ovpn-otp from an administrator window, or use the Start-menu entry that `ovpn-otp install` creates (it always runs elevated).
+> ovpn-otp can also run an `openvpn.exe` (2.6 or newer) that came with another program. Point `openvpn.windows.path` at it and set `openvpn.windows.launch` to `"direct"`. OpenVPN then needs admin rights to create the tunnel, so start ovpn-otp from an administrator window, or run `ovpn-otp install` after setting `launch` to `"direct"`: the Start-menu entry it then creates runs elevated (through a scheduled task). With the interactive service the entry just starts the window.
 
 ### Linux (Arch, Omarchy, Debian, Ubuntu, ...)
 
@@ -145,7 +145,7 @@ ovpn-otp never stores or generates your authenticator secret. The code always co
 
 Everything except your login lives in one settings file, `settings.toml`. ovpn-otp looks for it in this order:
 
-1. the `--config FILE` option (for the window: `ovpn-otp-gui FILE`);
+1. the `--config FILE` option (for the window: `ovpn-otp-gui FILE.toml` or `ovpn-otp-gui --config FILE`; other start-up arguments are ignored);
 2. the `OVPN_OTP_CONFIG` environment variable;
 3. the default place: `%APPDATA%\ovpn-otp\config\settings.toml` on Windows, `~/.config/ovpn-otp/settings.toml` on Linux.
 
