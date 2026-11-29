@@ -38,13 +38,13 @@ Because the real work is done by OpenVPN, your connection is exactly as secure a
 
 1. Install the **OpenVPN community client**, version 2.6 or newer, from <https://openvpn.net/community-downloads/> with the default options. The defaults include the "OpenVPN Interactive Service", which lets ovpn-otp start OpenVPN without admin rights. (OpenVPN Connect, the other OpenVPN app, cannot be used: it has no way for another program to drive it.)
 2. Make sure your Windows user is in the **OpenVPN Administrators** group. The installer adds the user who ran it; to add another user, open *Computer Management → Local Users and Groups → Groups → OpenVPN Administrators*, add the user, then sign out and in again. Members of this group may run their own VPN profiles through the service.
-3. Download `ovpn-otp-<version>-x86_64-pc-windows-msvc.zip` from the [releases page](https://github.com/kiatng/ovpn-otp/releases), unzip it anywhere, and run `ovpn-otp install` from that folder (in a terminal; accept the one administrator prompt). This puts the programs in `%LOCALAPPDATA%\Programs\ovpn-otp`, puts `ovpn-otp` on your PATH, and adds a **Start-menu entry** that starts the window with administrator rights, so adding the network routes works without asking again. `ovpn-otp uninstall` takes it back.
+3. Download `ovpn-otp-<version>-x86_64-pc-windows-msvc.zip` from the [releases page](https://github.com/kiatng/ovpn-otp/releases), unzip it anywhere, and run `ovpn-otp install` from that folder (in a terminal). This puts the programs in `%LOCALAPPDATA%\Programs\ovpn-otp`, puts `ovpn-otp` on your PATH, and adds a **Start-menu entry** that starts the window. With the OpenVPN Interactive Service (the usual install) that needs no administrator rights. Only for `launch = "direct"` does the installer ask for one administrator prompt, to create the entry's scheduled task that starts the window elevated. `ovpn-otp uninstall` takes it back.
 4. Start **ovpn-otp** from the Start menu (or `ovpn-otp-gui.exe` directly).
 
 Closing the window leaves ovpn-otp running in the notification area (the chevron at the right end of the taskbar). Its menu has Show, Connect, Disconnect and Quit; only Quit ends the program. A second `ovpn-otp-gui` start shows the window that already runs instead of a second one, because two instances would fight over the routes and the tunnel.
 
 > [!TIP]
-> ovpn-otp can also run an `openvpn.exe` (2.6 or newer) that came with another program. Point `openvpn.windows.path` at it and set `openvpn.windows.launch` to `"direct"`. OpenVPN then needs admin rights to create the tunnel, so start ovpn-otp from an administrator window, or use the Start-menu entry that `ovpn-otp install` creates (it always runs elevated).
+> ovpn-otp can also run an `openvpn.exe` (2.6 or newer) that came with another program. Point `openvpn.windows.path` at it and set `openvpn.windows.launch` to `"direct"`. OpenVPN then needs admin rights to create the tunnel, so start ovpn-otp from an administrator window, or run `ovpn-otp install` after setting `launch` to `"direct"`: the Start-menu entry it then creates runs elevated (through a scheduled task). With the interactive service the entry just starts the window.
 
 ### Linux (Arch, Omarchy, Debian, Ubuntu, ...)
 
@@ -145,7 +145,7 @@ ovpn-otp never stores or generates your authenticator secret. The code always co
 
 Everything except your login lives in one settings file, `settings.toml`. ovpn-otp looks for it in this order:
 
-1. the `--config FILE` option (for the window: `ovpn-otp-gui FILE`);
+1. the `--config FILE` option (for the window: `ovpn-otp-gui FILE.toml` or `ovpn-otp-gui --config FILE`; other start-up arguments are ignored);
 2. the `OVPN_OTP_CONFIG` environment variable;
 3. the default place: `%APPDATA%\ovpn-otp\config\settings.toml` on Windows, `~/.config/ovpn-otp/settings.toml` on Linux.
 
@@ -484,7 +484,7 @@ Start with `ovpn-otp doctor`, which checks each piece in turn. Then open **Log**
 | "sudo wants a password" (Linux) | Follow [Linux: let openvpn create the tunnel](#linux-let-openvpn-create-the-tunnel). |
 | "Cannot open TUN" or "Operation not permitted" | OpenVPN has no network rights; see the same section. |
 | "Login rejected", or "The server rejected the login" | Check the code first: wait for a new code in your app and try again. If it keeps failing, re-enter your password (tick **Show** to check it) and save it again. |
-| "The VPN connected, but Windows could not add the network routes" | OpenVPN ran without the rights to change the network table. Run ovpn-otp as administrator (the Start-menu entry that `ovpn-otp install` creates always does), or let the OpenVPN Interactive Service start OpenVPN (the usual install, see [Install](#install)). `ovpn-otp doctor` says which way OpenVPN starts and whether the rights are there. |
+| "The VPN connected, but Windows could not add the network routes" | OpenVPN ran without the rights to change the network table. Run ovpn-otp as administrator (with `launch = "direct"`, the Start-menu entry that `ovpn-otp install` creates does), or let the OpenVPN Interactive Service start OpenVPN (the usual install, see [Install](#install)). `ovpn-otp doctor` says which way OpenVPN starts and whether the rights are there. |
 | "The server ... closed the connection during login and gave no reason" | The server hung up without explaining why. If OpenVPN did not report a completed secure channel, check that you selected the profile downloaded for this user and ask your VPN administrator to check the client certificate and server logs. If the secure channel was established, wait for the next code and check the password; the logs may also point to a cipher mismatch. |
 | "The server ... and OpenVPN have no encryption cipher in common" | The server uses a cipher that OpenVPN did not offer. Add it with `extra_options`, for example `"data-ciphers AES-256-GCM:AES-128-GCM:AES-128-CBC"`, with the cipher your VPN administrator names in place of the last one. |
 | "Could not reach the VPN server" | Check your network connection, then the server address and port in the profile (`ovpn-otp profile show`). The message includes what OpenVPN said, such as "Connection timed out". |

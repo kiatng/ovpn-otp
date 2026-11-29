@@ -238,6 +238,58 @@ pub fn settings_path(flag: Option<&Path>) -> PathBuf {
     default_settings_path()
 }
 
+/// The settings file named on the command line of the window, if any:
+/// `--config FILE`, `--config=FILE`, or a bare `FILE`. Second value: the
+/// arguments that were ignored.
+///
+/// A bare argument counts only when it names a `.toml` file or a file that
+/// exists. Anything else (such as the `/run /tn "ovpn-otp"` a stale Start-menu
+/// shortcut once passed) would otherwise be taken for the settings file and
+/// every save would fail at a path like `C:\run`.
+pub fn settings_from_args(args: &[std::ffi::OsString]) -> (Option<PathBuf>, Vec<String>) {
+    let mut chosen = None;
+    let mut ignored = Vec::new();
+    let mut iter = args.iter();
+    while let Some(arg) = iter.next() {
+        let text = arg.to_string_lossy();
+        let named = if text == "--config" {
+            iter.next().map(PathBuf::from)
+        } else if let Some(rest) = text.strip_prefix("--config=") {
+            Some(PathBuf::from(rest))
+        } else {
+            let p = PathBuf::from(arg);
+            let toml = p
+                .extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("toml"));
+            if !text.starts_with('-') && (toml || p.is_file()) {
+                Some(p)
+            } else {
+                None
+            }
+        };
+        match named {
+            Some(p) if chosen.is_none() => chosen = Some(p),
+            _ => ignored.push(text.into_owned()),
+        }
+    }
+    (chosen, ignored)
+}
+
+/// Words for a failed save: the file that could not be written, and, when it
+/// is not the usual one, where the usual one is.
+pub fn save_failure(action: &str, path: &Path, err: &SettingsError) -> String {
+    let usual = default_settings_path();
+    if path == usual {
+        format!("{action}: {err}")
+    } else {
+        format!(
+            "{action}: {err}. This is not the usual settings file ({}); \
+             start ovpn-otp without a file name to use that one.",
+            usual.display()
+        )
+    }
+}
+
 pub fn default_settings_path() -> PathBuf {
     match directories::ProjectDirs::from("", "", "ovpn-otp") {
         Some(d) => d.config_dir().join("settings.toml"),
@@ -408,6 +460,46 @@ mod tests {
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.starts_with("# ovpn-otp settings"));
         assert_eq!(load(&path).unwrap().settings, s);
+    }
+
+    fn args(list: &[&str]) -> Vec<std::ffi::OsString> {
+        list.iter().map(std::ffi::OsString::from).collect()
+    }
+
+    #[test]
+    fn window_ignores_stray_arguments_but_takes_a_settings_file() {
+        // What a stale task shortcut passed on a user's PC.
+        let (path, ignored) = settings_from_args(&args(&["/run", "/tn", "ovpn-otp"]));
+        assert_eq!(path, None);
+        assert_eq!(ignored, ["/run", "/tn", "ovpn-otp"]);
+
+        let (path, ignored) = settings_from_args(&args(&["C:\\x\\settings.toml"]));
+        assert_eq!(path, Some(PathBuf::from("C:\\x\\settings.toml")));
+        assert!(ignored.is_empty());
+
+        let (path, _) = settings_from_args(&args(&["--config", "/y/s.toml"]));
+        assert_eq!(path, Some(PathBuf::from("/y/s.toml")));
+        let (path, _) = settings_from_args(&args(&["--config=/y/s.toml"]));
+        assert_eq!(path, Some(PathBuf::from("/y/s.toml")));
+        let (path, ignored) = settings_from_args(&args(&[]));
+        assert_eq!((path, ignored.len()), (None, 0));
+    }
+
+    #[test]
+    fn save_failure_names_the_file_and_the_usual_one() {
+        let err = SettingsError::Write {
+            path: PathBuf::from("/run"),
+            source: std::io::Error::other("Access is denied."),
+        };
+        let text = save_failure("Could not save profile", Path::new("/run"), &err);
+        assert!(text.contains("cannot write settings file /run"), "{text}");
+        assert!(
+            text.contains(&default_settings_path().display().to_string()),
+            "{text}"
+        );
+        let usual = default_settings_path();
+        let text = save_failure("Could not save profile", &usual, &err);
+        assert!(!text.contains("not the usual"), "{text}");
     }
 
     #[test]
