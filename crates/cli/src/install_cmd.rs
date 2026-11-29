@@ -2,10 +2,11 @@
 //! operating system and other programs find them.
 //!
 //! Windows: the programs go to `%LOCALAPPDATA%\Programs\ovpn-otp`, the CLI is
-//! put on the user PATH, and a scheduled task named `ovpn-otp` is created that
-//! starts the window with administrator rights (the network routes need them).
-//! The Start-menu shortcut runs that task, so one `install` as administrator
-//! is enough and starting the app never asks again.
+//! put on the user PATH. When OpenVPN's interactive service runs the tunnel the
+//! Start-menu shortcut simply starts the window. Otherwise (`launch = "direct"`)
+//! a scheduled task named `ovpn-otp` is created that starts the window with
+//! administrator rights (the network routes need them) and the shortcut runs
+//! that task, so one `install` as administrator is enough.
 //!
 //! Linux: the programs go to `~/.local/bin` and a `.desktop` entry is written,
 //! so the app launcher finds the window.
